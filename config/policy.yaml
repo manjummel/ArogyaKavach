@@ -1,0 +1,10 @@
+# ArogyaKavach privacy policy rules (read by kavach/policy.py without external dependencies)
+age_band_years: 20             # 20-year age bands (e.g. 40-59) containing the true age
+age_top_code: 80               # ages >= 80 become "80+"
+date_shift_max_days: 180       # per-patient secret offset in [-180, +180], never 0
+dob: suppress                  # suppress DOB completely so birth year cannot defeat age band
+keep_tehsil: false             # false: strip village/tehsil; keep district and 3-digit PIN prefix
+rare_condition_max_patients: 3 # coded ICD-10 diagnoses in <= N patients generalize to chapter
+min_group_size: 5              # k-anonymity reporting threshold for (age_band, sex, district)
+max_nesting_depth: 64          # quarantine excessively nested JSON instead of crashing
+max_file_bytes: 52428800       # 50 MB safety cap per input file

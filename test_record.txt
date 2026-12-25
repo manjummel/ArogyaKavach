@@ -1,0 +1,25 @@
+AROGYA SEVA SADAN, SITAPUR
+DISCHARGE SUMMARY (SYNTHETIC TEST RECORD)
+
+Patient Name: Ashok Patel        Age/Sex: 46 Yrs/M
+DOB: 14/05/1979
+UHID: UHID-010610        IPD No: ADM000162
+S/o Shyam Patel
+Address: House 180, Ward 20, Mohalla Subhash Nagar, near Panchayat Bhawan, Gram Gopaldih, Tehsil Misrikh, Distt. Sitapur - 261715
+Mobile: +91 67499 97417        Email: ashok.patel.synth@example.invalid
+Aadhaar: 4123 5678 9012        Masked Aadhaar: XXXX-XXXX-9012
+ABHA No: 91-3514-4654-5892     PAN: ABCDE1234F
+Insurance ID: INS-2026-88421
+Consultant: Dr. Imtiaz Ahmed (MS Surgery)
+Ward/Bed: Ward 3 (Surgery) / Bed 28
+Date of Admission: 02/01/2026        Date of Discharge: 02/06/2026
+
+Diagnosis: Anaemia, unspecified (D64.9); Type 2 Diabetes Mellitus (E11.9)
+Presenting complaints: C/O fever for 3 days, generalised weakness.
+History: No K/C/O HTN. No significant past history.
+Course in hospital: BP 127/66 mmHg, Pulse 104/min, Temp 97.8 F, SpO2 89%. Haemoglobin 9.9 g/dL. Random Blood Sugar 258 mg/dL. Ashok bhai ki condition ab stable hai.
+Medications on discharge:
+  1. Tab Ferrous sulphate + Folic acid 100 mg + 0.5 mg  0-1-0 x 30 days
+  2. Tab Metformin 500 mg  1-0-1 x 30 days
+Advice: Review in OPD after 2 weeks with Dr. Imtiaz Ahmed.
+Attendant: Shyam Patel, Mob. 6749997417

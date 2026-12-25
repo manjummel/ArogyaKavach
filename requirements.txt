@@ -1,0 +1,6 @@
+# ArogyaKavach core pipeline (main.py + kavach/) uses ONLY the Python 3.10+ standard library.
+# Zero third-party packages, zero ML models, zero LLMs, and zero network access during run.
+#
+# Optional packages (only for the standalone local web demo app.py PDF upload/export):
+#   pypdf
+#   reportlab
