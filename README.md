@@ -17,7 +17,7 @@ ArogyaKavach prepares messy multi-hospital exports (`CSV`, `TSV`, `JSON`, `JSONL
 2. [Multi-Pass Pipeline Breakdown](#multi-pass-pipeline-breakdown)
 3. [Project Layout & `kavach/` Library Reference](#project-layout--kavach-library-reference)
 4. [Privacy vs. Utility Policy](#privacy-vs-utility-policy)
-5. [Sanitized Output Examples](#sanitized-output-examples)
+5. [Sanitized Output Example](#sanitized-output-example)
 6. [Verified Results](#verified-results)
 7. [Security Design & Breach Assumptions](#security-design--breach-assumptions)
 8. [Known Limitations](#known-limitations)
@@ -171,9 +171,9 @@ Configured in [config/policy.yaml](config/policy.yaml):
 
 ---
 
-## Sanitized Output Examples
+## Sanitized Output Example
 
-### Example 1 — Multilingual Adversarial Discharge Summary (`.txt`)
+### Multilingual Adversarial Discharge Summary (`.txt`)
 
 <details open>
 <summary><b>Before (raw synthetic input)</b></summary>
@@ -230,92 +230,6 @@ Works as head postmaster, Rau
 - Unseen hospital prefix (`AHC-0099731`), chunked phone (`0 9812 3007 66`), spoken-word phone (`nine eight one two...`), and obfuscated email (`(at)` / `(dot)`) are caught.
 - **Logical date intervals stay exact:** `03-Mar-2026` → `7/3/26` (+4 days) → `14th March` (+11 days) shifts uniformly to `25-Sep-2025` → `29/09/25` (+4 days) → `6th October` (+11 days).
 - `Dr. Ishaan Varkey` and the ordinary word `postmaster` remain untouched.
-
----
-
-### Example 2 — Structured Lab Report with Phone in Filename (`.json`)
-
-**Input filename:** `samples/7148988804_report_0047.json` → **Output filename:** `sanitized/PHONE_report_0047.json`
-
-```json
-{
-  "lab": "City Diagnostics",
-  "report_type": "Diagnostic report",
-  "patient": {
-    "name": "[NAME]",
-    "age": "20-39",
-    "sex": "M",
-    "phone": "[PHONE]",
-    "hospital_uhid": "[MRN]",
-    "patient_ref": "PSN-9EMZDTNN"
-  },
-  "referred_by": "Dr. Harjeet Bedi",
-  "collected": "2026-09-26T09:30:00+05:30",
-  "panels": [
-    {
-      "name": "Routine",
-      "results": [
-        { "test": "Haemoglobin", "loinc": "718-7", "value": 7.5, "unit": "g/dL", "range": "12.0-16.0" },
-        { "test": "Random Blood Sugar", "loinc": "2345-7", "value": 163, "unit": "mg/dL", "range": "70-140" },
-        { "test": "Serum Creatinine", "loinc": "2160-0", "value": 1.2, "unit": "mg/dL", "range": "0.6-1.2" },
-        { "test": "Total WBC Count", "loinc": "6690-2", "value": 13000, "unit": "/uL", "range": "4000-11000" },
-        { "test": "Serum Sodium", "loinc": "2951-2", "value": 133, "unit": "mmol/L", "range": "135-145" }
-      ]
-    }
-  ],
-  "remarks": "Sample received from [NAME]'s attendant (S/o [RELATIVE])."
-}
-```
-
-**Matching `records.jsonl` entry:**
-```json
-{"file": "sanitized/PHONE_report_0047.json", "loc": "doc", "patient": "PSN-9EMZDTNN"}
-```
-
-*Note:* The spelling variant `Harish's` inside `remarks` is redacted automatically alongside `Hareesh Pandey`, while `Dr. Harjeet Bedi`, `panels[0].name: "Routine"`, LOINC codes, lab values, units, and reference ranges survive verbatim. The collection timestamp is shifted consistently from `2026-10-23T09:30:00+05:30`.
-
----
-
-### Example 3 — `report.json` Format & Quarantine Entries
-
-```json
-{
-  "schema": "raksha-report/1",
-  "files": [
-    {
-      "input_sha256": "9f2c...",
-      "output": "sanitized/PHONE_report_0047.json",
-      "status": "sanitized"
-    },
-    {
-      "input_sha256": "51aa...",
-      "output": null,
-      "status": "quarantined",
-      "reason": "unsupported_format"
-    }
-  ],
-  "counts": {
-    "files_total": 200,
-    "files_sanitized": 194,
-    "files_quarantined": 6,
-    "records_processed": 818,
-    "identifiers_detected": 4170,
-    "records_linked": 776,
-    "records_generalized": 1011,
-    "records_suppressed": 0,
-    "records_quarantined": 6
-  },
-  "privacy_metrics": {
-    "clusters_checked": 46,
-    "distinct_qi_groups": 33,
-    "min_group_size": 5,
-    "min_observed_k": 1,
-    "below_k_clusters": 46
-  },
-  "timing": { "seconds": 8.86 },
-  "resources": { "peak_rss_mb": 29.42 }
-}
-```
 
 ---
 
