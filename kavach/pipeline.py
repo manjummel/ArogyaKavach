@@ -283,7 +283,7 @@ def _sanitize_text_block(
     out = redact_text(text, knowledge=knowledge, stats=stats, keep_tehsil=policy.keep_tehsil)
     out, _ = suppress_dob_and_band_age(out, policy, stats=stats)
     out = generalize_rare_icd_text(out, rare_codes, rare_displays, stats=stats)
-    out = shift_dates_in_text(out, offset_days)
+    out = shift_dates_in_text(out, offset_days, stats=stats)
     if psn:
         out = f"Patient-Ref: {psn}\n{out}"
     return out
@@ -642,14 +642,21 @@ def run_pipeline(inp_root: Path, out_root: Path, policy_path: Path | None = None
 
     n_san = sum(1 for e in file_entries if e["status"] == "sanitized")
     n_quar = sum(1 for e in file_entries if e["status"] == "quarantined")
-    gen_metric = generalized_total + stats.get("AGE_BAND", 0) + stats.get("RARE_CONDITION", 0)
+    gen_metric = (
+        generalized_total
+        + stats.get("AGE_BAND", 0)
+        + stats.get("DOB", 0)
+        + stats.get("PIN", 0)
+        + stats.get("RARE_CONDITION", 0)
+        + stats.get("DATE_SHIFT", 0)
+    )
 
     counts = {
         "files_total": len(file_entries),
         "files_sanitized": n_san,
         "files_quarantined": n_quar,
         "records_processed": len(records_out),
-        "identifiers_detected": int(sum(stats.values())),
+        "identifiers_detected": int(sum(v for k, v in stats.items() if k != "DATE_SHIFT")),
         "records_linked": sum(1 for r in records_out if r["patient"] is not None),
         "records_generalized": int(gen_metric),
         "records_suppressed": 0,

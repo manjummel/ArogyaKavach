@@ -989,7 +989,7 @@
 
       const counts = res.counts || {};
       mIdentifiers.textContent = ok ? String(counts.identifiers_detected ?? "0") : "—";
-      mIdentifiersSub.textContent = ok && res.output_path !== `sanitized/${res.input_filename}`
+      mIdentifiersSub.textContent = ok && res.output_path && res.output_path !== `sanitized/${res.input_filename}`
         ? `Filename scrubbed → ${res.output_path.split("/").pop()}`
         : "Content, keys & filenames";
       mGeneralized.textContent = ok ? String(counts.records_generalized ?? "0") : "—";

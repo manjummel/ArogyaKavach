@@ -32,6 +32,19 @@ Works as head postmaster, Rau
 """
 
 
+_CARDIOLOGY_KANNADA_NOTE = (
+    "Patient Mr. Ramesh Kumar Gowda (Ramesh K. / ರಮೇಶ್), 54 yrs/M, "
+    "S/o Late Shivanna Gowda, UHID AK-2026-004517, ABHA 00-0000-1234-5678, "
+    "Aadhaar 0000 1111 2222, residing at #23, 4th Cross, near Ganesha Temple, "
+    "Vijayanagar, Bengaluru 560040, Ph: +91 00000 12345, was admitted on "
+    "12/11/2026 under Dr. S. Meenakshi Rao with c/o chest pain and breathlessness "
+    "since 2 days. K/c/o T2DM and HTN for 8 yrs, on T. Metformin 500 mg BD and "
+    "T. Amlodipine 5 mg OD. ECG s/o inferior wall MI; pt. was shifted to ICU, "
+    "bed 7, and managed conservatively. His wife Smt. Lakshmi (mob. 00000 67890) "
+    "was counselled regarding prognosis. Pt. works as a conductor with KSRTC, Mandya depot."
+)
+
+
 class TestScreenshotRegressions(unittest.TestCase):
     def test_no_leaks_and_postmaster_intact(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -96,6 +109,55 @@ class TestScreenshotRegressions(unittest.TestCase):
         self.assertEqual((dod - doa).days, 4, shifted)
         self.assertEqual(m_fu.group(1), "6", shifted)
         self.assertEqual(m_fu.group(2), "October", shifted)
+
+    def test_cardiology_kannada_and_clinical_so_trap(self) -> None:
+        import json
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tpath = Path(tmp)
+            inp, out = tpath / "in", tpath / "out"
+            inp.mkdir()
+            (inp / "record.txt").write_text(_CARDIOLOGY_KANNADA_NOTE, encoding="utf-8")
+            prev = os.environ.get("RAKSHA_SECRET")
+            try:
+                os.environ["RAKSHA_SECRET"] = "demo-secret-2026"
+                run_pipeline(inp, out)
+            finally:
+                if prev is None:
+                    os.environ.pop("RAKSHA_SECRET", None)
+                else:
+                    os.environ["RAKSHA_SECRET"] = prev
+
+            result = (out / "sanitized" / "record.txt").read_text(encoding="utf-8")
+            report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+
+            for forbidden in (
+                "Ramesh Kumar Gowda",
+                "Ramesh",
+                "ರಮೇಶ್",
+                "Shivanna",
+                "Gowda",
+                "AK-2026-004517",
+                "00-0000-1234-5678",
+                "0000 1111 2222",
+                "#23",
+                "4th Cross",
+                "Ganesha Temple",
+                "Vijayanagar",
+                "560040",
+                "00000 12345",
+                "Lakshmi",
+                "00000 67890",
+            ):
+                self.assertNotIn(forbidden, result, f"Leaked: {forbidden!r}\n---\n{result}")
+
+            # Clinical meaning & doctor name & generalized quasi-IDs MUST survive cleanly
+            self.assertIn("ECG s/o inferior wall MI", result)
+            self.assertIn("Dr. S. Meenakshi Rao", result)
+            self.assertIn("40-59 yrs/M", result)
+            self.assertIn("560***", result)
+            self.assertIn("Bengaluru", result)
+            self.assertGreater(report["counts"]["records_generalized"], 0)
 
 
 if __name__ == "__main__":

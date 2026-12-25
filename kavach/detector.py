@@ -14,7 +14,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from .schema import classify_field, normalize_key
-from .translit import has_devanagari, normalize_digits, to_latin_lower
+from .translit import has_devanagari, has_indic, normalize_digits, strip_invisible, to_latin_lower
 
 # --------------------------------------------------------------------------- core regexes
 SECRET_RX = re.compile(
@@ -38,18 +38,57 @@ EMAIL_OBF_RX = re.compile(
     r"(?i)(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+"
     r"(?:\s*[\(\[{]\s*at\s*[\)\]}]\s*|\s+at\s+)"
     r"[A-Za-z0-9\-]+"
-    r"(?:\s*[\(\[{]\s*dot\s*[\)\]}]\s*|\s+dot\s+)"
-    r"[A-Za-z]{2,}"
+    r"(?:(?:\s*[\(\[{]\s*dot\s*[\)\]}]\s*|\s+dot\s+)[A-Za-z]{2,})+"
+)
+UPI_ABHA_ADDR_RX = re.compile(
+    r"(?i)(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@"
+    r"(?:abdm|sbx|ndhm|upi|ybl|ibl|axl|okaxis|okicici|oksbi|okhdfcbank|paytm|apl|fbl|icici|sbi|hdfcbank|axisbank|kotak|bob|pnb|indus|federal)\b"
 )
 ABHA_RX = re.compile(r"(?<!\d)\d{2}[-\s]\d{4}[-\s]\d{4}[-\s]\d{4}(?!\d)")
+LABEL_ABHA_RX = re.compile(
+    r"(?i)(\b(?:ABHA|ABDM|NDHM|Health\s*ID)(?:\s*(?:No\.?|Number|ID|#))?\s*[:\-]?\s*)"
+    r"(\d{2}[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{4})(?!\d)"
+)
 AADHAAR_MASKED_RX = re.compile(r"(?i)(?<![A-Za-z0-9])[X*x]{4}[\s-]?[X*x]{4}[\s-]?\d{4}(?!\d)")
 AADHAAR_RX = re.compile(r"(?<!\d)(?:[2-9]\d{3}[\s-]\d{4}[\s-]\d{4}|[2-9]\d{11})(?!\d)")
+LABEL_AADHAAR_RX = re.compile(
+    r"(?i)(\b(?:Aadhaar|Aadhar|UIDAI|UID)(?:\s*(?:No\.?|Number|#))?\s*[:\-]?\s*)"
+    r"(\d{4}[\s\-.]\d{4}[\s\-.]\d{4}|\d{12})(?!\d)"
+)
 PAN_RX = re.compile(r"(?<![A-Za-z0-9])[A-Z]{5}\d{4}[A-Z](?![A-Za-z0-9])")
+LABEL_PAN_RX = re.compile(
+    r"(?i)(\bPAN(?:\s*(?:No\.?|Number|Card))?\s*[:\-]?\s*)([A-Za-z]{5}\d{4}[A-Za-z])(?![A-Za-z0-9])"
+)
+LABEL_PASSPORT_RX = re.compile(
+    r"(?i)(\bPassport(?:\s*(?:No\.?|Number|#))?\s*[:\-]?\s*)([A-Za-z]\d{7})(?![A-Za-z0-9])"
+)
+LABEL_VOTER_RX = re.compile(
+    r"(?i)(\b(?:Voter\s*ID|EPIC)(?:\s*(?:No\.?|Number|#))?\s*[:\-]?\s*)([A-Za-z]{3}\d{7})(?![A-Za-z0-9])"
+)
+LABEL_DL_RX = re.compile(
+    r"(?i)(\b(?:DL|Driving\s*Licen[cs]e)(?:\s*(?:No\.?|Number|#))?\s*[:\-]?\s*)([A-Za-z]{2}[-\s]?\d{2}[-\s]?\d{4}[-\s]?\d{7})(?![A-Za-z0-9])"
+)
+IFSC_RX = re.compile(r"(?<![A-Za-z0-9])[A-Z]{4}0[A-Z0-9]{6}(?![A-Za-z0-9])")
+LABEL_BANK_RX = re.compile(
+    r"(?i)(\b(?:A/c|Acct|Account)(?:\s*(?:No\.?|Number|#))?\s*[:\-]?\s*)(\d{9,18})(?!\d)"
+)
+VEHICLE_RX = re.compile(
+    r"(?<![A-Za-z0-9])(?:AP|AR|AS|BR|CG|CH|DD|DL|DN|GA|GJ|HP|HR|JH|JK|KA|KL|LA|LD|MH|ML|MN|MP|MZ|NL|OD|OR|PB|PY|RJ|SK|TN|TR|TS|UK|UP|WB)"
+    r"[-\s]?\d{2}[-\s]?[A-HJ-NP-Z]{1,3}[-\s]?\d{4}(?![A-Za-z0-9])"
+)
 PHONE_MASKED_RX = re.compile(r"(?i)(?<!\d)(?:\+?91[\s-]?)?[6-9]\d[\dX*x]{5,8}\d{2}(?!\d)")
 PHONE_RX = re.compile(
-    r"(?<!\d)(?:\+?91[\s\-]?|0[\s\-]?)[6-9]\d(?:[\s\-]?\d){8}(?!\d)"
-    r"|(?<!\d)[6-9]\d{4}[\s\-]?\d{5}(?!\d)"
+    r"(?<!\d)(?:\(\+?91\)|\+?91|0091)[\s\-]?\d(?:[\s\-]?\d){9}(?!\d)"
+    r"|(?<!\d)\(0\d{2,4}\)[\s\-]?\d{3,4}[\s\-]?\d{3,4}(?!\d)"
+    r"|(?<!\d)0[1-9]\d{1,3}[\s\-]\d{6,8}(?!\d)"
+    r"|(?<!\d)0[\s\-]?[6-9]\d(?:[\s\-]?\d){8}(?!\d)"
+    r"|(?<!\d)[6-9]\d{4}[\s\-.]?\d{5}(?!\d)"
     r"|(?<!\d)[6-9]\d{2}[\s\-]\d{3}[\s\-]\d{4}(?!\d)"
+    r"|(?<!\d)\+\d{1,3}[\s\-]\d{2,4}[\s\-]\d{3,4}[\s\-]\d{3,4}(?!\d)"
+)
+LABEL_PHONE_RX = re.compile(
+    r"(?i)(\b(?:Ph|Phone|Mob|Mobile|Tel|Telephone|Contact|Call|WhatsApp|Alt(?:\s*(?:No|Ph|Mob|Phone))?)(?:\s*(?:No\.?|Number|#))?\.?\s*[:\-]?\s*)"
+    r"((?:(?:\(\+?91\)|\+?91|0091)[\s\-]?)?\d(?:[\s\-.]?\d){9})(?!\d)"
 )
 _DIGIT_WORD = r"(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|शून्य|एक|दो|तीन|चार|पांच|पाँच|छह|सात|आठ|नौ)"
 SPOKEN_PHONE_RX = re.compile(
@@ -72,19 +111,27 @@ INSURANCE_RX = re.compile(
     r"(?<![A-Za-z0-9])(?:INS|POL|POLICY|CLAIM|TPA|PMJAY|ABY)[-/]?[A-Z0-9][A-Z0-9\-/]{3,20}(?![A-Za-z0-9])",
     re.IGNORECASE,
 )
-PIN_RX = re.compile(r"(?i)(PIN(?:\s*code)?\s*[:\-]?\s*|[,\-\s]+)([1-8]\d{5})(?!\d)")
+PIN_RX = re.compile(r"(?i)(PIN(?:\s*code)?\s*[:\-]?\s*|[,\-\s]+)([1-8]\d{2})[\s\-]?(\d{3})(?!\d|\s*(?:mg|ml|mcg|iu|units|/uL|mmHg))")
 HOUSE_RX = re.compile(
-    r"(?i)\b(?:H\.?\s*No\.?|House(?:\s+No\.?)?|Flat(?:\s+No\.?)?|Door(?:\s+No\.?)?|Plot(?:\s+No\.?)?|Maka+n(?:\s+No\.?)?)"
+    r"(?i)\b(?:H\.?\s*No\.?|D\.?\s*No\.?|House(?:\s+No\.?)?|Flat(?:\s+No\.?)?|Door(?:\s+No\.?)?|Plot(?:\s+No\.?)?|Sy\.?\s*No\.?|Survey(?:\s+No\.?)?|Site(?:\s+No\.?)?|Maka+n(?:\s+No\.?)?)"
     r"\s*[:\-]?\s*[A-Za-z0-9][A-Za-z0-9/\-]*"
+)
+HASH_HOUSE_RX = re.compile(
+    r"(?i)(?:(?<=\bat )|(?<=\baddr: )|(?<=\baddress: )|(?<=\br/o )|(?<=, )|(?<=^))"
+    r"#\s*\d+[A-Za-z0-9/\-]*(?=[,;\s\n|]|$)"
 )
 # Redact "Ward 10" only when it sits inside an address (preceded by comma/house/etc., not "Ward 3 (Surgery) / Bed").
 ADDR_WARD_RX = re.compile(r"(?i)(,\s*)(Ward\s+\d+[A-Za-z]?)(?=\s*[,;\n]|$)")
 MOHALLA_RX = re.compile(r"(?i)\b(?:Mohalla|Gali|Colony|Nagar|Bazar|Bazaar|Vihar|Enclave)\s+[A-Za-z][A-Za-z\s]{1,30}?(?=[,;\n|]|$|\bnear\b|\bgram\b|\btehsil\b|\bdist)")
-CROSS_STREET_RX = re.compile(r"(?i)\b\d+(?:st|nd|rd|th)?\s+(?:Cross|Main|Lane|Street|Sector|Phase)(?:\s+[A-Za-z0-9]+)?(?=[,;\n|]|$)")
-SUBLOCALITY_BEFORE_PIN_RX = re.compile(
-    r"(?m)(^[ \t]*)([A-Za-z][A-Za-z\s]{2,28}?)(,[ \t]+[A-Za-z][A-Za-z\s]{2,24}?[ \t]+[1-8]\d{2}(?:\*{3}|\d{3})(?!\d))"
+CROSS_STREET_RX = re.compile(
+    r"(?i)\b(?:\d+(?:st|nd|rd|th)?\s+(?:Cross|Main|Lane|Street)(?:\s+(?:Road|Rd\.?|[A-Za-z0-9]+))?"
+    r"|(?:Sector|Phase|Stage)\s+\d+[A-Za-z]?)"
+    r"(?=[,;\n|]|$)"
 )
-LANDMARK_RX = re.compile(r"(?i)\b(?:near|opp\.?|opposite|behind|beside)\s+[A-Za-z0-9\u0900-\u097F][A-Za-z0-9\u0900-\u097F\s.\-]{1,32}?(?=[,;\n|]|$|\bgram\b|\btehsil\b|\bdist)")
+SUBLOCALITY_BEFORE_PIN_RX = re.compile(
+    r"(?m)(^[ \t]*|,[ \t]+)([A-Za-z][A-Za-z\s]{2,28}?)(,[ \t]+[A-Za-z][A-Za-z\s]{2,24}?[ \t]+[1-9]\d{2}(?:\*{3}|\d{3})(?!\d))"
+)
+LANDMARK_RX = re.compile(r"(?i)\b(?:near|opp\.?|opposite|behind|beside)\s+[A-Za-z0-9\u0900-\u0DFF][A-Za-z0-9\u0900-\u0DFF\s.\-]{1,32}?(?=[,;\n|]|$|\bgram\b|\btehsil\b|\bdist)")
 # Strict word boundary + mandatory separator after Post/PO so "postmaster" NEVER matches!
 GRAM_RX = re.compile(
     r"(?i)\b(?:Gram|Village|Vill\.?|Gaon|Post(?:\s+Office)?|P\.?O\.?)\b(?:\s*[:\-]\s*|\s+)"
@@ -98,11 +145,11 @@ WINDOWS_PATH_RX = re.compile(r"(?i)\b[A-Z]:\\(?:[^\\/:*?\"<>|\r\n]+\\)+[^\\/:*?\
 UNIX_USER_PATH_RX = re.compile(r"/(?:home|Users|mnt|tmp|var/exports)/[^\s,;\"']+")
 BASE64_RX = re.compile(r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{28,}={0,2}(?![A-Za-z0-9+/=])")
 
-# Doctors (preserve!)
+# Doctors (preserve! Supports initials like "Dr. A. K. Verma" and excludes ALL-CAPS acronyms like UHID/MBBS/ICU)
 DR_LATIN_RX = re.compile(
-    r"(?<![A-Za-z])(?:Dr\.?|Doctor)[ \t]+[A-Z][A-Za-z]+(?:[ \t]+[A-Z][A-Za-z.]+){0,2}"
+    r"(?<![A-Za-z])(?:Dr\.?|Doctor)[ \t]+[A-Z](?:\.|[a-z][A-Za-z.]*)(?:[ \t]+[A-Z](?:\.|[a-z][A-Za-z.]*)){0,3}"
 )
-DR_DEVA_RX = re.compile(r"(?:डॉ\.?|डॉक्टर)[ \t]+[\u0900-\u097F]+(?:[ \t]+[\u0900-\u097F]+){0,2}")
+DR_DEVA_RX = re.compile(r"(?:डॉ\.?|डॉक्टर|ಡಾ\.?|డా\.?|டாக்டர்)[ \t]+[\u0900-\u0DFF]+(?:[ \t]+[\u0900-\u0DFF]+){0,2}")
 
 # Labelled name cues (English, Hindi, Hinglish)
 LABEL_PATIENT_RX = re.compile(
@@ -132,17 +179,17 @@ LABEL_REL_DEVA_RX = re.compile(
 # Inline relative relations: S/o, D/o, W/o, C/O, पुत्र, पुत्री, पत्नी
 INLINE_REL_RX = re.compile(
     r"(?<![A-Za-z/])(\b(?:S/o|D/o|W/o|C/o)\b\.?\s*[:\-]?\s*)"
-    r"([A-Za-z\u0900-\u097F][A-Za-z\u0900-\u097F.\s]{1,36}?)"
-    r"(?=\s{2,}|\s+(?:mob|mobile|phone|contact|tel|informed|house|h\.?no|ward|mohalla|near|gram|vill|tehsil|dist|pin|age|umar|for|since|x|and|with|is|ki|ka|ke|ko|ne|par|se)\b|[,.;:|()\n]|$)",
+    r"([A-Za-z\u0900-\u0DFF][A-Za-z\u0900-\u0DFF.\s]{1,55}?)"
+    r"(?=\s{2,}|\s+(?:mob|mobile|phone|contact|tel|ph|informed|house|h\.?no|ward|mohalla|near|gram|vill|tehsil|dist|pin|age|umar|uhid|abha|aadhaar|aadhar|pan|mrn|dob|doa|dod|addr|residing|for|since|x|and|with|is|ki|ka|ke|ko|ne|par|se)\b|[,.;:|()\n]|$)",
     re.IGNORECASE,
 )
 DEVA_REL_JOIN_RX = re.compile(
     r"([\u0900-\u097F]{2,}(?:[ \t]+[\u0900-\u097F]{2,}){0,2})[ \t]+(पुत्र|पुत्री|पत्नी|पत्नि)[ \t]+([\u0900-\u097F]{2,}(?:[ \t]+[\u0900-\u097F]{2,}){0,2})"
 )
-# Relative word followed by a person's name: "pt's wife Sunita", "wife Sunita", "brother Ravi"
+# Relative word followed by a person's name (with optional honorific prefix)
 REL_BEFORE_NAME_RX = re.compile(
-    r"(?i)(\b(?:pt'?s\s+)?(?:wife|husband|spouse|son|daughter|father|mother|brother|sister|relative|attendant|guardian|friend|nephew|niece|uncle|aunt)\b(?:\s+(?:is|named|name))?\s*[:\-]?\s+)"
-    r"([A-Z][a-z]{2,}(?:[ \t]+[A-Z][a-z]{2,})?)"
+    r"(?i)(\b(?:pt'?s\s+)?(?:wife|husband|spouse|partner|son|daughter|father|mother|brother|sister|relative|attendant|guardian|caretaker|caregiver|informant|friend|nephew|niece|uncle|aunt|cousin|grandmother|grandfather|grandson|granddaughter|son-in-law|daughter-in-law|father-in-law|mother-in-law|brother-in-law|sister-in-law)\b(?:\s+(?:is|named|name))?\s*[:\-]?\s+(?:(?:Mr|Mrs|Ms|Miss|Shri|Smt|Kumari|Master)\.?\s+)?)"
+    r"([A-Z][a-z]{2,}(?:[ \t]+[A-Z](?:\.|[a-z]{2,})){0,2})"
 )
 # Hindi kinship phrase followed by name (handles line wrap between kinship word and name): "ज़ोरावर के भाई\nमहेंद्र साथ आए"
 DEVA_REL_BEFORE_RX = re.compile(
@@ -180,7 +227,19 @@ HINGLISH_POSTPOS_NAME_RX = re.compile(
 HONORIFIC_BEFORE_RX = re.compile(
     r"(?<![A-Za-z])((?:Mr|Mrs|Ms|Miss|Shri|Smt|Kumari|Master)\.?[ \t]+)"
     r"([A-Za-z][A-Za-z.]*(?:[ \t]+[A-Za-z][A-Za-z.]+){0,2})"
-    r"(?=\s+(?:ji|sahab|admitted|came|seen|brought|referred|presented|with|age|umar|s/o|d/o|w/o|c/o|ko|ki|ka|ke|ne|hai|was|is)\b|[,.;:|()\n]|$)"
+    r"(?=\s+(?:ji|sahab|admitted|came|seen|brought|referred|presented|with|age|umar|s/o|d/o|w/o|c/o|ko|ki|ka|ke|ne|hai|was|is)\b|\s*[,.;:|()\n]|$)"
+)
+# Capture optional parenthetical alias immediately following a patient/honorific name (including non-Latin scripts)
+HONORIFIC_WITH_ALIAS_RX = re.compile(
+    r"(?<![A-Za-z])(?:(?:Mr|Mrs|Ms|Miss|Shri|Smt|Kumari|Master)\.?|Patient|Pt\.?)[ \t]+"
+    r"([A-Za-z][A-Za-z.]*(?:[ \t]+[A-Za-z][A-Za-z.]+){0,2})"
+    r"[ \t]*\(([^)\n]{2,60})\)"
+)
+# Unlabelled "Patient First Last" or "Pt. First Last" without colon/honorific (TitleCase only, guarded against verbs)
+PATIENT_NO_COLON_RX = re.compile(
+    r"(?:(?<=^)|(?<=[.;\n]))[ \t]*(?:Patient|Pt\.?)[ \t]+"
+    r"([A-Z][a-z]{2,}(?:[ \t]+[A-Z][a-z.]{1,}){1,2})"
+    r"(?=\s*[,.;:|()\n]|\s+(?:aged?|was|is|has|had|presented|admitted|\d{1,3}|s/o|d/o|w/o|c/o|uhid|mrn)\b|$)"
 )
 DEVA_HONORIFIC_BEFORE_RX = re.compile(
     r"((?:श्री|श्रीमती|सुश्री)[ \t]+)([\u0900-\u097F]{2,}(?:[ \t]+[\u0900-\u097F]{2,}){0,2})"
@@ -188,6 +247,53 @@ DEVA_HONORIFIC_BEFORE_RX = re.compile(
 DEVA_HONORIFIC_AFTER_RX = re.compile(
     r"((?!(?:के|की|का)\b)[\u0900-\u097F]{2,}(?:[ \t]+(?!(?:के|की|का)\b)[\u0900-\u097F]{2,}){0,2})[ \t]+(जी|साहब|भाई|दीदी|बहनजी)"
 )
+
+# Medical cues immediately before "s/o" meaning "suggestive of" (NOT "Son of").
+_CLINICAL_SO_BEFORE_WORDS = {
+    "ecg", "ekg", "cxr", "xray", "x-ray", "usg", "ct", "mri", "echo", "eeg",
+    "finding", "findings", "feature", "features", "report", "biopsy", "fnac",
+    "imaging", "scan", "shows", "showed", "showing", "picture", "change", "changes",
+    "sign", "signs", "evidence", "exam", "examination", "impression", "suggests",
+    "o/e", "p/a", "cns", "cvs", "rs", "pa", "gi", "blood", "urine", "csf",
+    "cbc", "lft", "rft", "h/o", "k/c/o", "highly", "strongly", "likely",
+}
+
+
+_CLINICAL_WO_AFTER_WORDS = {
+    "fever", "pain", "history", "complication", "complications", "any", "significant",
+    "bleeding", "infection", "delay", "support", "oxygen", "improvement", "response",
+    "radiation", "nausea", "vomiting", "dyspnea", "dyspnoea", "trauma", "injury",
+    "surgery", "medication", "contrast", "sedation", "anesthesia", "anaesthesia",
+    "evidence", "signs", "symptoms", "deficit", "deficits", "relief", "event",
+    "incident", "difficulty", "distress", "deformity", "swelling", "tenderness",
+    "redness", "discharge", "associated", "chest", "breathlessness", "issue", "issues",
+}
+
+
+def _is_clinical_so_context(text: str, match_start: int, after: str) -> bool:
+    """Return True when 's/o' means clinical 'suggestive of' instead of 'Son of'."""
+    before = text[max(0, match_start - 30) : match_start]
+    prev_toks = re.findall(r"[A-Za-z0-9/\-]+", before.lower())
+    if prev_toks and prev_toks[-1] in _CLINICAL_SO_BEFORE_WORDS:
+        return True
+    first_after = after.strip().split()[0] if after.strip() else ""
+    if first_after and first_after[0].islower() and first_after.lower().rstrip(".,;") != "late":
+        return True
+    return False
+
+
+def _is_clinical_wo_context(after: str) -> bool:
+    """Return True when 'w/o' means clinical 'without' instead of 'Wife of'."""
+    stripped = after.strip()
+    if not stripped:
+        return False
+    first = stripped.split()[0].lower().rstrip(".,;")
+    if first in _CLINICAL_WO_AFTER_WORDS:
+        return True
+    if stripped[0].islower() and first != "late":
+        return True
+    return False
+
 
 # Medical complaints after C/O (keep!) and protected medical/common words (never treat as names!)
 CLINICAL_COMPLAINTS = {
@@ -349,14 +455,20 @@ class BatchKnowledge:
         parts = re.split(r"[()/|]+", raw)
         for part in parts:
             name = _clean_candidate_name(part)
-            # Strip leading Mr./Mrs./Ms./Shri
-            name = re.sub(r"^(?:Mr|Mrs|Ms|Miss|Shri|Smt|Kumari|Master)\.?\s+", "", name, flags=re.IGNORECASE)
-            # Strip trailing ji/sahab/bhai/didi
+            # Strip leading honorifics and "Late"/"स्व."
+            name = re.sub(r"^(?:Late|Mr|Mrs|Ms|Miss|Shri|Smt|Kumari|Master|स्व\.?|स्वर्गीय)\.?\s+", "", name, flags=re.IGNORECASE)
+            # Strip trailing honorifics
             name = re.sub(r"\s+(?:ji|sahab|saheb|saab|bhai|didi|behenji|जी|साहब|भाई|दीदी)$", "", name, flags=re.IGNORECASE)
             if not _is_valid_learned_name(name):
                 continue
             target = self.rel_names if is_relative else self.full_names
             target.add(name)
+            parts_tok = [t for t in name.split() if t]
+            # Also learn "First Last" when a 3+ word name is seen (handles middle-name omission later)
+            if len(parts_tok) >= 3 and len(parts_tok[0]) >= 3 and len(parts_tok[-1]) >= 3:
+                fl = f"{parts_tok[0]} {parts_tok[-1]}"
+                if _is_valid_learned_name(fl):
+                    target.add(fl)
             for tok in re.split(r"[\s.]+", name):
                 if len(tok) >= 3:
                     tl = tok.lower()
@@ -401,7 +513,7 @@ class BatchKnowledge:
             self.emails.add(s.lower())
 
     def learn_from_text(self, text: str) -> None:
-        norm = normalize_digits(unicodedata.normalize("NFKC", text))
+        norm = strip_invisible(normalize_digits(unicodedata.normalize("NFKC", text)))
         for m in DR_LATIN_RX.finditer(norm):
             self.learn_doctor(m.group(0))
         for m in DR_DEVA_RX.finditer(norm):
@@ -430,11 +542,22 @@ class BatchKnowledge:
         for m in DEVA_REL_BEFORE_RX.finditer(norm):
             if m.group(2).split()[0] not in _DEVA_NON_NAME_WORDS:
                 self.learn_name(m.group(2), is_relative=True)
+        for m in HONORIFIC_WITH_ALIAS_RX.finditer(norm):
+            self.learn_name(m.group(1), is_relative=False)
+            self.learn_name(m.group(2), is_relative=False)
+        for m in HONORIFIC_BEFORE_RX.finditer(norm):
+            self.learn_name(m.group(2), is_relative=False)
+        for m in PATIENT_NO_COLON_RX.finditer(norm):
+            self.learn_name(m.group(1), is_relative=False)
         for m in INLINE_REL_RX.finditer(norm):
             marker = m.group(1).lower()
             after = m.group(2).strip()
             first = after.split()[0].lower().rstrip(".,") if after else ""
             if "c/o" in marker and (first in CLINICAL_COMPLAINTS or re.match(r"^\d", after)):
+                continue
+            if "s/o" in marker and _is_clinical_so_context(norm, m.start(), after):
+                continue
+            if "w/o" in marker and _is_clinical_wo_context(after):
                 continue
             self.learn_name(after, is_relative=True)
         for m in DEVA_REL_JOIN_RX.finditer(norm):
@@ -493,10 +616,13 @@ class BatchKnowledge:
                 clean.append(t)
             if not clean:
                 return None
-            # Sort longest first so full names match before partials.
+            # Sort longest first so full names match before partials; consume optional trailing dot on initials.
             clean.sort(key=len, reverse=True)
-            escaped = [re.escape(c).replace(r"\ ", r"\s+") for c in clean]
-            pattern = r"(?<![A-Za-z\u0900-\u097F])(?:" + "|".join(escaped) + r")(?![A-Za-z\u0900-\u097F])"
+            escaped = [
+                re.escape(c).replace(r"\ ", r"\s+") + (r"\.?" if re.search(r"(?:^|\s)[A-Za-z]$", c) else "")
+                for c in clean
+            ]
+            pattern = r"(?<![A-Za-z\u0900-\u0DFF])(?:" + "|".join(escaped) + r")(?![A-Za-z\u0900-\u0DFF])"
             return re.compile(pattern, re.IGNORECASE)
 
         self._full_name_rx = _compile_terms(self.full_names)
@@ -577,7 +703,7 @@ def redact_text(
     if not text:
         return text
 
-    out = normalize_digits(text)
+    out = strip_invisible(normalize_digits(text))
 
     # Step 0: Scrub base64-encoded text attachments in place (decode -> clean -> re-encode).
     if not _in_b64:
@@ -613,16 +739,27 @@ def redact_text(
     out = _sub_counted(WINDOWS_PATH_RX, "[REDACTED_PATH]", out, stats, "META_PATH")
     out = _sub_counted(UNIX_USER_PATH_RX, "[REDACTED_PATH]", out, stats, "META_PATH")
 
-    # Step 3: Structured IDs, contacts, emails (incl. obfuscated & spoken), masked values.
+    # Step 3: Structured IDs, contacts, emails (incl. obfuscated & spoken), UPI/ABHA addresses, masked values.
     out = _sub_counted(EMAIL_RX, "[EMAIL]", out, stats, "EMAIL")
     out = _sub_counted(EMAIL_OBF_RX, "[EMAIL]", out, stats, "EMAIL")
+    out = _sub_counted(UPI_ABHA_ADDR_RX, "[EMAIL]", out, stats, "EMAIL")
     out = _sub_counted(INSURANCE_RX, "[INSURANCE_ID]", out, stats, "INSURANCE")
+    out = _sub_counted(LABEL_ABHA_RX, lambda m: f"{m.group(1)}[ABHA]", out, stats, "ABHA")
     out = _sub_counted(ABHA_RX, "[ABHA]", out, stats, "ABHA")
+    out = _sub_counted(LABEL_AADHAAR_RX, lambda m: f"{m.group(1)}[AADHAAR]", out, stats, "AADHAAR")
     out = _sub_counted(AADHAAR_MASKED_RX, "[AADHAAR]", out, stats, "AADHAAR")
     out = _sub_counted(AADHAAR_RX, "[AADHAAR]", out, stats, "AADHAAR")
+    out = _sub_counted(LABEL_PAN_RX, lambda m: f"{m.group(1)}[PAN]", out, stats, "PAN")
     out = _sub_counted(PAN_RX, "[PAN]", out, stats, "PAN")
+    out = _sub_counted(LABEL_PASSPORT_RX, lambda m: f"{m.group(1)}[PASSPORT]", out, stats, "PASSPORT")
+    out = _sub_counted(LABEL_VOTER_RX, lambda m: f"{m.group(1)}[VOTER_ID]", out, stats, "VOTER_ID")
+    out = _sub_counted(LABEL_DL_RX, lambda m: f"{m.group(1)}[DL]", out, stats, "DL")
+    out = _sub_counted(IFSC_RX, "[IFSC]", out, stats, "BANK")
+    out = _sub_counted(LABEL_BANK_RX, lambda m: f"{m.group(1)}[BANK_ACCT]", out, stats, "BANK")
+    out = _sub_counted(VEHICLE_RX, "[VEHICLE]", out, stats, "VEHICLE")
     out = _sub_counted(PHONE_MASKED_RX, "[PHONE]", out, stats, "PHONE")
     out = _sub_counted(SPOKEN_PHONE_RX, "[PHONE]", out, stats, "PHONE")
+    out = _sub_counted(LABEL_PHONE_RX, lambda m: f"{m.group(1)}[PHONE]", out, stats, "PHONE")
     out = _sub_counted(PHONE_RX, "[PHONE]", out, stats, "PHONE")
     out = _sub_counted(LABEL_ID_RX, lambda m: f"{m.group(1)}[MRN]", out, stats, "MRN")
     out = _sub_counted(MRN_RX, "[MRN]", out, stats, "MRN")
@@ -632,6 +769,7 @@ def redact_text(
 
     # Step 4: Fine-grained address parts & PIN prefix generalization (keep district!).
     out = _sub_counted(HOUSE_RX, "[HOUSE]", out, stats, "ADDRESS")
+    out = _sub_counted(HASH_HOUSE_RX, "[HOUSE]", out, stats, "ADDRESS")
     out = _sub_counted(ADDR_WARD_RX, lambda m: f"{m.group(1)}[LOCALITY]", out, stats, "ADDRESS")
     out = _sub_counted(CROSS_STREET_RX, "[LOCALITY]", out, stats, "ADDRESS")
     out = _sub_counted(MOHALLA_RX, "[LOCALITY]", out, stats, "ADDRESS")
@@ -646,15 +784,24 @@ def redact_text(
             "TEHSIL",
         )
     # Keep first 3 digits of PIN code (regional prefix) and mask the last 3.
-    out = _sub_counted(PIN_RX, lambda m: f"{m.group(1)}{m.group(2)[:3]}***", out, stats, "PIN")
-    # Redact sub-locality immediately before ", City/District 452***" on indented address lines.
-    out = _sub_counted(
-        SUBLOCALITY_BEFORE_PIN_RX,
-        lambda m: m.group(0) if m.group(2).strip().lower() in NON_NAME_WORDS else f"{m.group(1)}[LOCALITY]{m.group(3)}",
-        out,
-        stats,
-        "ADDRESS",
-    )
+    out = _sub_counted(PIN_RX, lambda m: f"{m.group(1)}{m.group(2)}***", out, stats, "PIN")
+    # Redact sub-locality immediately before ", City/District 452***" (line-start or inline after comma).
+    _PROSE_PREPS = {
+        "for", "with", "from", "since", "under", "and", "or", "the", "was", "is",
+        "in", "at", "of", "to", "by", "on", "admitted", "discharged", "shifted",
+        "referred", "residing", "living", "works", "near", "opp", "behind", "beside",
+    }
+
+    def _subloc_repl(m: re.Match) -> str:
+        cand = m.group(2).strip()
+        toks = [t.lower() for t in cand.split() if t]
+        if not toks or all(t in NON_NAME_WORDS for t in toks):
+            return m.group(0)
+        if any(t in _PROSE_PREPS for t in toks):
+            return m.group(0)
+        return f"{m.group(1)}[LOCALITY]{m.group(3)}"
+
+    out = _sub_counted(SUBLOCALITY_BEFORE_PIN_RX, _subloc_repl, out, stats, "ADDRESS")
 
     # Step 5: Labelled names and relative names (Latin, Devanagari, Hinglish).
     out = _sub_counted(LABEL_PATIENT_RX, lambda m: f"{m.group(1)}[NAME]", out, stats, "PATIENT_NAME")
@@ -667,6 +814,10 @@ def redact_text(
         after = m.group(2).strip()
         first = after.split()[0].lower().rstrip(".,;") if after else ""
         if "c/o" in prefix.lower() and (first in CLINICAL_COMPLAINTS or re.match(r"^\d", after)):
+            return m.group(0)
+        if "s/o" in prefix.lower() and _is_clinical_so_context(out, m.start(), after):
+            return m.group(0)
+        if "w/o" in prefix.lower() and _is_clinical_wo_context(after):
             return m.group(0)
         if re.fullmatch(r"\[[A-Z_]+\]", after):
             return m.group(0)
@@ -735,6 +886,7 @@ def redact_text(
         "PATIENT_NAME",
     )
     out = _sub_counted(HONORIFIC_BEFORE_RX, lambda m: f"{m.group(1)}[NAME]", out, stats, "PATIENT_NAME")
+    out = _sub_counted(PATIENT_NO_COLON_RX, lambda m: m.group(0).replace(m.group(1), "[NAME]"), out, stats, "PATIENT_NAME")
     out = _sub_counted(DEVA_HONORIFIC_BEFORE_RX, lambda m: f"{m.group(1)}[NAME]", out, stats, "PATIENT_NAME")
     out = _sub_counted(DEVA_HONORIFIC_AFTER_RX, lambda m: f"[NAME] {m.group(2)}", out, stats, "PATIENT_NAME")
 
@@ -776,8 +928,10 @@ def scrub_identifier_text(raw: str, knowledge: BatchKnowledge | None = None, is_
 
 
 def _scrub_segment(seg: str, knowledge: BatchKnowledge | None, keep_safe_stems: bool) -> str:
-    out = normalize_digits(seg)
+    out = strip_invisible(normalize_digits(seg))
     out = EMAIL_RX.sub("EMAIL", out)
+    out = EMAIL_OBF_RX.sub("EMAIL", out)
+    out = UPI_ABHA_ADDR_RX.sub("EMAIL", out)
     out = ABHA_RX.sub("ABHA", out)
     out = AADHAAR_RX.sub("ID", out)
     out = PAN_RX.sub("PAN", out)
@@ -817,7 +971,7 @@ def _scrub_segment(seg: str, knowledge: BatchKnowledge | None, keep_safe_stems: 
             continue
         if keep_safe_stems and part.lower() in _SAFE_FILENAME_STEMS:
             rebuilt.append(part)
-        elif has_devanagari(part):
+        elif has_indic(part):
             rebuilt.append("NAME")
         elif knowledge and knowledge.looks_like_name_token(part):
             rebuilt.append("NAME")

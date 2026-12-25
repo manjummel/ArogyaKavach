@@ -5,8 +5,28 @@ from __future__ import annotations
 import re
 import unicodedata
 
-# Devanagari digits (U+0966..U+096F) -> ASCII digits
-_DEVA_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+# Indic & Arabic-Indic digits -> ASCII digits (Devanagari, Bengali, Gurmukhi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam, Arabic-Indic)
+_DIGIT_ZERO_BASES = (
+    0x0966,  # Devanagari ०-९
+    0x09E6,  # Bengali ০-৯
+    0x0A66,  # Gurmukhi ੦-੯
+    0x0AE6,  # Gujarati ૦-૯
+    0x0B66,  # Odia ୦-୯
+    0x0BE6,  # Tamil ௦-௯
+    0x0C66,  # Telugu ౦-౯
+    0x0CE6,  # Kannada ೦-೯
+    0x0D66,  # Malayalam ൦-൯
+    0x0660,  # Arabic-Indic ٠-٩
+    0x06F0,  # Extended Arabic-Indic ۰-۹
+)
+_DEVA_DIGITS = str.maketrans({
+    base + d: ord("0") + d
+    for base in _DIGIT_ZERO_BASES
+    for d in range(10)
+})
+# Invisible obfuscation chars (soft hyphens, zero-width spaces, directional controls, BOM).
+# Intentionally preserves ZWNJ (U+200C) and ZWJ (U+200D) used legitimately in Indic scripts.
+_INVISIBLE_RX = re.compile(r"[\u00ad\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
 
 # Nukta precomposed / combined normalizations
 _NUKTA_MAP = {
@@ -45,6 +65,7 @@ _HALANT = "्"
 _NUKTA = "़"
 
 _DEVANAGARI_RX = re.compile(r"[\u0900-\u097F]")
+_INDIC_RX = re.compile(r"[\u0900-\u0DFF]")
 
 # Common honorifics, titles, and filler prefixes stripped during linkage comparison.
 _HONORIFICS = {
@@ -93,12 +114,21 @@ _PHONETIC_RULES = [
 
 
 def normalize_digits(text: str) -> str:
-    """Convert Devanagari digits (०-९) to ASCII digits."""
+    """Convert Devanagari, Indic, and Arabic-Indic digits to ASCII digits."""
     return text.translate(_DEVA_DIGITS)
+
+
+def strip_invisible(text: str) -> str:
+    """Remove zero-width / directional / soft-hyphen obfuscation characters."""
+    return _INVISIBLE_RX.sub("", text)
 
 
 def has_devanagari(text: str) -> bool:
     return bool(_DEVANAGARI_RX.search(text))
+
+
+def has_indic(text: str) -> bool:
+    return bool(_INDIC_RX.search(text))
 
 
 def devanagari_to_latin(text: str) -> str:

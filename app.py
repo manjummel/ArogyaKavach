@@ -7,6 +7,7 @@ import base64
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -14,11 +15,13 @@ import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
 STATIC_DIR = ROOT / "static"
 SAMPLES_DIR = ROOT / "samples"
 FIREWALL_PY = ROOT / "firewall.py"
+MAX_REQUEST_BYTES = 20 * 1024 * 1024
 
 
 def _extract_pdf_text(raw_bytes: bytes) -> str | None:
@@ -35,7 +38,7 @@ def _extract_pdf_text(raw_bytes: bytes) -> str | None:
 
 def run_firewall(filename: str, content: str, secret: str) -> dict:
     """Run firewall.py in a temporary directory and return the sanitized result."""
-    safe_name = Path(filename or "record.txt").name or "record.txt"
+    safe_name = Path((filename or "record.txt").replace("\\", "/")).name or "record.txt"
     t0 = time.perf_counter()
 
     with tempfile.TemporaryDirectory(prefix="fw-web-") as tmp:
@@ -52,6 +55,8 @@ def run_firewall(filename: str, content: str, secret: str) -> dict:
             env=env,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=30,
         )
 
@@ -168,7 +173,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self) -> None:
-        if self.path == "/" or self.path == "/index.html":
+        route = urlsplit(self.path).path
+        if route == "/" or route == "/index.html":
             html_path = STATIC_DIR / "index.html"
             data = html_path.read_bytes()
             self.send_response(HTTPStatus.OK)
@@ -178,17 +184,31 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
             return
 
-        if self.path == "/api/samples":
+        if route == "/api/samples":
             self._send_json(HTTPStatus.OK, {"samples": load_samples()})
             return
 
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
 
+    def _read_body_bytes(self) -> bytes | None:
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid Content-Length"})
+            return None
+        if length < 0 or length > MAX_REQUEST_BYTES:
+            self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "Request body too large"})
+            return None
+        return self.rfile.read(length)
+
     def do_POST(self) -> None:
-        if self.path == "/api/export-pdf":
+        route = urlsplit(self.path).path
+        if route == "/api/export-pdf":
+            raw_body = self._read_body_bytes()
+            if raw_body is None:
+                return
             try:
-                length = int(self.headers.get("Content-Length", "0"))
-                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                payload = json.loads(raw_body.decode("utf-8"))
                 title = str(payload.get("filename") or "sanitized.txt")
                 content = str(payload.get("content") or "")
                 pdf_bytes = _build_pdf_bytes(title, content)
@@ -196,7 +216,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": f"PDF export failed: {exc}"})
                 return
 
-            out_name = Path(title).stem + "_sanitized.pdf"
+            safe_stem = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(title.replace("\\", "/")).stem).strip("_") or "sanitized"
+            out_name = f"{safe_stem}_sanitized.pdf"
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "application/pdf")
             self.send_header("Content-Disposition", f'attachment; filename="{out_name}"')
@@ -205,13 +226,14 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(pdf_bytes)
             return
 
-        if self.path != "/api/sanitize":
+        if route != "/api/sanitize":
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
             return
 
+        raw_body = self._read_body_bytes()
+        if raw_body is None:
+            return
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            raw_body = self.rfile.read(length)
             payload = json.loads(raw_body.decode("utf-8"))
         except Exception:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid JSON request"})

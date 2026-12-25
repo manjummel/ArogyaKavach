@@ -17,6 +17,7 @@ from .detector import (
     GRAM_RX,
     HONORIFIC_AFTER_RX,
     HONORIFIC_BEFORE_RX,
+    HONORIFIC_WITH_ALIAS_RX,
     INLINE_REL_RX,
     LABEL_PATIENT_DEVA_RX,
     LABEL_PATIENT_RX,
@@ -27,8 +28,10 @@ from .detector import (
     PAN_RX,
     PHONE_RX,
     CLINICAL_COMPLAINTS,
+    _is_clinical_so_context,
+    _is_clinical_wo_context,
 )
-from .privacy import extract_icd_codes
+from .privacy import _MONTHS, extract_icd_codes
 from .schema import classify_field
 from .translit import (
     first_name_phonetic,
@@ -37,6 +40,7 @@ from .translit import (
     normalize_digits,
     normalize_name_tokens,
     phonetic_key,
+    strip_invisible,
     to_latin_lower,
 )
 
@@ -76,21 +80,26 @@ def normalize_phone(raw: str) -> str:
         return digits[1:]
     if len(digits) == 12 and digits.startswith("91") and digits[2] in "6789":
         return digits[2:]
+    if len(digits) == 14 and digits.startswith("0091") and digits[4] in "6789":
+        return digits[4:]
     return ""
 
 
 def normalize_dob(raw: str) -> str:
     s = normalize_digits(str(raw)).strip()
-    m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", s)
+    m = re.fullmatch(r"(\d{4})[/\-.](\d{2})[/\-.](\d{2})", s)
     if m:
         return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
-    m = re.fullmatch(r"(\d{1,2})[/\-](\d{1,2})[/\-](\d{4})", s)
+    m = re.fullmatch(r"(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})", s)
     if m:
         a, b, yr = int(m.group(1)), int(m.group(2)), int(m.group(3))
         if b > 12 and a <= 12:
             return f"{yr:04d}-{a:02d}-{b:02d}"
         if 1 <= b <= 12 and 1 <= a <= 31:
             return f"{yr:04d}-{b:02d}-{a:02d}"
+    m = re.fullmatch(r"(?i)(\d{1,2})(?:st|nd|rd|th)?[\s\-]+([A-Za-z]{3,9}),?[\s\-]+(\d{4})", s)
+    if m and m.group(2).lower()[:3] in _MONTHS:
+        return f"{int(m.group(3)):04d}-{_MONTHS[m.group(2).lower()[:3]]:02d}-{int(m.group(1)):02d}"
     return ""
 
 
@@ -167,7 +176,7 @@ class Evidence:
 def extract_evidence_from_text(ev: Evidence, text: str) -> None:
     if not text:
         return
-    norm = normalize_digits(text)
+    norm = strip_invisible(normalize_digits(text))
     ev.icd_codes.update(extract_icd_codes(norm))
 
     distinct_label_names = set()
@@ -184,6 +193,12 @@ def extract_evidence_from_text(ev: Evidence, text: str) -> None:
     for m in DEVA_REL_JOIN_RX.finditer(norm):
         ev.names.append(m.group(1).strip())
         ev.relatives.append(m.group(3).strip())
+    for m in HONORIFIC_WITH_ALIAS_RX.finditer(norm):
+        ev.names.append(m.group(1).strip())
+        for part in re.split(r"[()/|]+", m.group(2)):
+            p = part.strip(" .,:;-")
+            if p:
+                ev.names.append(p)
     for m in HONORIFIC_BEFORE_RX.finditer(norm):
         ev.names.append(m.group(2).strip())
     for m in HONORIFIC_AFTER_RX.finditer(norm):
@@ -204,6 +219,10 @@ def extract_evidence_from_text(ev: Evidence, text: str) -> None:
         after = m.group(2).strip()
         first = after.split()[0].lower().rstrip(".,;") if after else ""
         if "c/o" in marker and (first in CLINICAL_COMPLAINTS or re.match(r"^\d", after)):
+            continue
+        if "s/o" in marker and _is_clinical_so_context(norm, m.start(), after):
+            continue
+        if "w/o" in marker and _is_clinical_wo_context(after):
             continue
         ev.relatives.append(after)
 
@@ -249,7 +268,7 @@ def extract_evidence_from_text(ev: Evidence, text: str) -> None:
         if gm:
             ev.gender = normalize_gender(gm.group(1))
 
-    for m in re.finditer(r"(?i)\b(?:distt?\.?|district|zila)\s*[:\-]?\s*([A-Za-z\u0900-\u097F][A-Za-z\u0900-\u097F\s]{1,24}?)(?=[,\-\n;]|$)", norm):
+    for m in re.finditer(r"(?i)\b(?:distt?\.?|district|zila)\s*[:\-]?\s*([A-Za-z\u0900-\u0DFF][A-Za-z\u0900-\u0DFF\s]{1,24}?)(?=[,\-\n;]|$)", norm):
         dist = to_latin_lower(m.group(1))
         if dist and dist not in NON_NAME_WORDS:
             ev.districts.add(dist)
